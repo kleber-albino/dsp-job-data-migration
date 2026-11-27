@@ -3,10 +3,8 @@ package br.car.dsp_batch.batch.partitioner;
 import org.junit.jupiter.api.Test;
 import org.springframework.batch.item.ExecutionContext;
 import org.springframework.jdbc.core.JdbcOperations;
-import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.jdbc.core.RowMapper;
 
-import java.sql.ResultSet;
 import java.util.List;
 import java.util.Map;
 
@@ -24,16 +22,12 @@ import static org.mockito.Mockito.when;
 class ColumnRangePartitionerTest {
 
     @Test
-    void partition_IntegerExclusive_UsesSemiOpenBounds() throws Exception {
+    void partition_IntegerExclusive_UsesSemiOpenBounds() {
         JdbcOperations jdbc = mock(JdbcOperations.class);
-        when(jdbc.query(contains("MIN"), any(ResultSetExtractor.class))).thenAnswer(invocation -> {
-            ResultSetExtractor<?> extractor = invocation.getArgument(1);
-            ResultSet rs = mock(ResultSet.class);
-            when(rs.next()).thenReturn(true);
-            when(rs.getLong(1)).thenReturn(1L);
-            when(rs.getLong(2)).thenReturn(100L);
-            when(rs.wasNull()).thenReturn(false, false);
-            return extractor.extractData(rs);
+        when(jdbc.queryForObject(contains("COUNT"), eq(Long.class))).thenReturn(100L);
+        when(jdbc.query(contains("ORDER BY id LIMIT 1 OFFSET"), any(RowMapper.class), any())).thenAnswer(invocation -> {
+            long offset = ((Number) invocation.getArgument(2)).longValue();
+            return List.of(1L + offset);
         });
 
         ColumnRangePartitioner partitioner = new ColumnRangePartitioner(
@@ -41,24 +35,22 @@ class ColumnRangePartitionerTest {
 
         Map<String, ExecutionContext> partitions = partitioner.partition(4);
 
-        assertEquals(1L, partitions.get("partition0").getLong(ColumnRangePartitioner.MIN_ID));
+        assertFalse(partitions.get("partition0").containsKey(ColumnRangePartitioner.MIN_ID));
         assertEquals(26L, partitions.get("partition0").getLong(ColumnRangePartitioner.MAX_ID));
+        assertEquals(26L, partitions.get("partition1").getLong(ColumnRangePartitioner.MIN_ID));
+        assertEquals(51L, partitions.get("partition1").getLong(ColumnRangePartitioner.MAX_ID));
         assertEquals(76L, partitions.get("partition3").getLong(ColumnRangePartitioner.MIN_ID));
-        assertEquals(101L, partitions.get("partition3").getLong(ColumnRangePartitioner.MAX_ID));
-        verify(jdbc, never()).query(contains("ORDER BY"), any(RowMapper.class), any());
+        assertFalse(partitions.get("partition3").containsKey(ColumnRangePartitioner.MAX_ID));
+        verify(jdbc, never()).query(contains("MIN("), any(RowMapper.class), any());
     }
 
     @Test
-    void partition_IntegerInclusive_KeepsLongBounds() throws Exception {
+    void partition_IntegerInclusive_KeepsLongBounds() {
         JdbcOperations jdbc = mock(JdbcOperations.class);
-        when(jdbc.query(contains("MIN"), any(ResultSetExtractor.class))).thenAnswer(invocation -> {
-            ResultSetExtractor<?> extractor = invocation.getArgument(1);
-            ResultSet rs = mock(ResultSet.class);
-            when(rs.next()).thenReturn(true);
-            when(rs.getLong(1)).thenReturn(1L);
-            when(rs.getLong(2)).thenReturn(4L);
-            when(rs.wasNull()).thenReturn(false, false);
-            return extractor.extractData(rs);
+        when(jdbc.queryForObject(contains("COUNT"), eq(Long.class))).thenReturn(4L);
+        when(jdbc.query(contains("ORDER BY id LIMIT 1 OFFSET"), any(RowMapper.class), any())).thenAnswer(invocation -> {
+            long offset = ((Number) invocation.getArgument(2)).longValue();
+            return List.of(offset + 1L);
         });
 
         ColumnRangePartitioner partitioner = new ColumnRangePartitioner(
@@ -76,7 +68,7 @@ class ColumnRangePartitionerTest {
     void partition_TextPk_UsesOrderedOffsetsWithoutCollate() {
         JdbcOperations jdbc = mock(JdbcOperations.class);
         when(jdbc.queryForObject(contains("COUNT"), eq(Long.class))).thenReturn(4L);
-        when(jdbc.query(contains("ORDER BY pk"), any(RowMapper.class), any())).thenAnswer(invocation -> {
+        when(jdbc.query(contains("ORDER BY pk LIMIT 1 OFFSET"), any(RowMapper.class), any())).thenAnswer(invocation -> {
             long offset = ((Number) invocation.getArgument(2)).longValue();
             return List.of("cut-" + offset);
         });
