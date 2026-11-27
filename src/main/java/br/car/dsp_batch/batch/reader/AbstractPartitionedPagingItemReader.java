@@ -42,25 +42,22 @@ public abstract class AbstractPartitionedPagingItemReader<T> extends JdbcPagingI
      * AOI and layer jobs: {@code pk >= :minId AND pk < :maxId} when each bound is present.
      */
     protected AbstractPartitionedPagingItemReader(DataSource dataSource,
-                                                  String minId,
-                                                  String maxId,
-                                                  int pageSize,
-                                                  boolean exclusiveUpperBound) {
+                                                  SemiOpenPkRange range,
+                                                  int pageSize) {
         this(dataSource, pageSize);
-        if (!exclusiveUpperBound) {
-            throw new IllegalArgumentException("Use the Long constructor for inclusive ranges");
-        }
         Map<String, Object> parameterValues = new HashMap<>();
-        boolean hasMin = minId != null && !minId.isBlank();
-        boolean hasMax = maxId != null && !maxId.isBlank();
-        if (hasMin) {
-            parameterValues.put("minId", minId);
+        if (range.minId() != null) {
+            parameterValues.put("minId", range.minId());
+        } else if (range.minIdText() != null && !range.minIdText().isBlank()) {
+            parameterValues.put("minId", range.minIdText());
         }
-        if (hasMax) {
-            parameterValues.put("maxId", maxId);
+        if (range.maxId() != null) {
+            parameterValues.put("maxId", range.maxId());
+        } else if (range.maxIdText() != null && !range.maxIdText().isBlank()) {
+            parameterValues.put("maxId", range.maxIdText());
         }
         if (!parameterValues.isEmpty()) {
-            log.info("Configuring reader with semi-open PK range: minId={}, maxId={}", minId, maxId);
+            log.info("Configuring reader with semi-open PK range: {}", range);
             this.setParameterValues(parameterValues);
         } else {
             log.info("Configuring reader without an ID range (full partition scan).");

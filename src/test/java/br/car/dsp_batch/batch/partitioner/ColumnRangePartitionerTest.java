@@ -41,10 +41,10 @@ class ColumnRangePartitionerTest {
 
         Map<String, ExecutionContext> partitions = partitioner.partition(4);
 
-        assertEquals("1", partitions.get("partition0").getString(ColumnRangePartitioner.MIN_ID));
-        assertEquals("26", partitions.get("partition0").getString(ColumnRangePartitioner.MAX_ID));
-        assertEquals("76", partitions.get("partition3").getString(ColumnRangePartitioner.MIN_ID));
-        assertEquals("101", partitions.get("partition3").getString(ColumnRangePartitioner.MAX_ID));
+        assertEquals(1L, partitions.get("partition0").getLong(ColumnRangePartitioner.MIN_ID));
+        assertEquals(26L, partitions.get("partition0").getLong(ColumnRangePartitioner.MAX_ID));
+        assertEquals(76L, partitions.get("partition3").getLong(ColumnRangePartitioner.MIN_ID));
+        assertEquals(101L, partitions.get("partition3").getLong(ColumnRangePartitioner.MAX_ID));
         verify(jdbc, never()).query(contains("ORDER BY"), any(RowMapper.class), any());
     }
 

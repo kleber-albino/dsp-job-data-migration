@@ -2,6 +2,7 @@ package br.car.dsp_batch.aoi.reader;
 
 import br.car.dsp_batch.aoi.metadata.AreaOfInterestTableMetadata;
 import br.car.dsp_batch.batch.reader.AbstractPartitionedPagingItemReader;
+import br.car.dsp_batch.batch.reader.SemiOpenPkRange;
 import br.car.dsp_batch.geometry.GeometrySql;
 import br.car.dsp_batch.layer.dto.LayerFeatureRecord;
 import br.car.dsp_batch.layer.metadata.ColumnMetadata;
@@ -30,18 +31,17 @@ import lombok.extern.slf4j.Slf4j;
 public class AreaOfInterestReader extends AbstractPartitionedPagingItemReader<LayerFeatureRecord> {
 
     public AreaOfInterestReader(DataSource dataSource,
-                                String minId,
-                                String maxId,
+                                SemiOpenPkRange partitionRange,
                                 int pageSize,
                                 AreaOfInterestTableMetadata metadata,
                                 Instant watermark,
                                 String readerName) {
-        super(dataSource, minId, maxId, pageSize, true);
+        super(dataSource, partitionRange, pageSize);
         this.setName(readerName);
-        boolean hasMin = minId != null && !minId.isBlank();
-        boolean hasMax = maxId != null && !maxId.isBlank();
-        log.debug("AOI reader PK range: table={}, pk={}, minId={}, maxId={}, lowerInclusive=true, upperExclusive=true",
-                metadata.qualifiedSourceTable(), metadata.primaryKeyColumn(), minId, maxId);
+        boolean hasMin = partitionRange.hasMin();
+        boolean hasMax = partitionRange.hasMax();
+        log.debug("AOI reader PK range: table={}, pk={}, range={}, lowerInclusive=true, upperExclusive=true",
+                metadata.qualifiedSourceTable(), metadata.primaryKeyColumn(), partitionRange);
         this.setQueryProvider(createQueryProvider(metadata, hasMin, hasMax, watermark));
         this.setRowMapper(new AreaOfInterestRowMapper(metadata));
     }

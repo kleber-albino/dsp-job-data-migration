@@ -155,8 +155,8 @@ public class ColumnRangePartitioner implements Partitioner {
             long rangeEndExclusive = rangeStart + partitionSize;
 
             ExecutionContext value = new ExecutionContext();
-            value.putString(MIN_ID, Long.toString(rangeStart));
-            value.putString(MAX_ID, Long.toString(rangeEndExclusive));
+            value.putLong(MIN_ID, rangeStart);
+            value.putLong(MAX_ID, rangeEndExclusive);
             result.put("partition" + i, value);
             log.info("Created partition {}: minId={}, maxId={} (exclusive)",
                     i, rangeStart, rangeEndExclusive);
@@ -230,8 +230,8 @@ public class ColumnRangePartitioner implements Partitioner {
             value.putLong(MIN_ID, min);
             value.putLong(MAX_ID, max);
         } else {
-            value.putString(MIN_ID, Long.toString(min));
-            value.putString(MAX_ID, Long.toString(max + 1));
+            value.putLong(MIN_ID, min);
+            value.putLong(MAX_ID, max + 1);
         }
         result.put("partition0", value);
         return result;
