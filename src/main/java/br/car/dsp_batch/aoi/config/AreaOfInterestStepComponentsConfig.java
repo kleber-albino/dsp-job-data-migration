@@ -27,8 +27,10 @@ public class AreaOfInterestStepComponentsConfig {
             @Qualifier("sourceDataSource") DataSource sourceDataSource,
             @Value("#{jobExecutionContext['aoiSyncKey']}") String syncKey,
             @Value("#{jobExecutionContext['aoiJobName']}") String jobName,
-            @Value("#{stepExecutionContext['minId']}") Long minId,
-            @Value("#{stepExecutionContext['maxId']}") Long maxId,
+            @Value("#{stepExecutionContext.containsKey('minId') ? stepExecutionContext['minId'] : null}")
+            String minId,
+            @Value("#{stepExecutionContext.containsKey('maxId') ? stepExecutionContext['maxId'] : null}")
+            String maxId,
             AreaOfInterestMetadataRegistry registry,
             ParallelizationConfig parallelizationConfig,
             SyncStateRepository syncStateRepository) {

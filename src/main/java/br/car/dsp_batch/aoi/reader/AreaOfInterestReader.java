@@ -21,28 +21,34 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Paging reader for AOI records driven by introspected metadata.
  */
+@Slf4j
 public class AreaOfInterestReader extends AbstractPartitionedPagingItemReader<LayerFeatureRecord> {
 
     public AreaOfInterestReader(DataSource dataSource,
-                                Long minId,
-                                Long maxId,
+                                String minId,
+                                String maxId,
                                 int pageSize,
                                 AreaOfInterestTableMetadata metadata,
                                 Instant watermark,
                                 String readerName) {
-        super(dataSource, minId, maxId, pageSize);
+        super(dataSource, minId, maxId, pageSize, true);
         this.setName(readerName);
-        boolean useIdRange = minId != null && maxId != null;
-        this.setQueryProvider(createQueryProvider(metadata, useIdRange, watermark));
+        boolean hasMin = minId != null && !minId.isBlank();
+        boolean hasMax = maxId != null && !maxId.isBlank();
+        log.debug("AOI reader PK range: table={}, pk={}, minId={}, maxId={}, lowerInclusive=true, upperExclusive=true",
+                metadata.qualifiedSourceTable(), metadata.primaryKeyColumn(), minId, maxId);
+        this.setQueryProvider(createQueryProvider(metadata, hasMin, hasMax, watermark));
         this.setRowMapper(new AreaOfInterestRowMapper(metadata));
     }
 
     private PagingQueryProvider createQueryProvider(AreaOfInterestTableMetadata metadata,
-                                                    boolean useIdRange,
+                                                    boolean hasMin,
+                                                    boolean hasMax,
                                                     Instant watermark) {
         String partitionColumn = metadata.primaryKeyColumn();
         String geom = metadata.geometryColumn();
@@ -84,11 +90,7 @@ public class AreaOfInterestReader extends AbstractPartitionedPagingItemReader<La
             where.append(" AND ").append(changeFilter);
         }
 
-        if (useIdRange) {
-            String numericPartitionColumn = "CAST(" + partitionColumn + " AS BIGINT)";
-            where.append(" AND ").append(numericPartitionColumn).append(" >= :minId")
-                    .append(" AND ").append(numericPartitionColumn).append(" <= :maxId");
-        }
+        appendSemiOpenPkFilter(where, partitionColumn, hasMin, hasMax);
 
         queryProvider.setWhereClause(where.toString());
 

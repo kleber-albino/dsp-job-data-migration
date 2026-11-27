@@ -27,8 +27,10 @@ public class LayerStepComponentsConfig {
             @Qualifier("sourceDataSource") DataSource sourceDataSource,
             @Value("#{jobExecutionContext['layerKey']}") String layerKey,
             @Value("#{jobExecutionContext['layerJobName']}") String layerJobName,
-            @Value("#{stepExecutionContext['minId']}") Long minId,
-            @Value("#{stepExecutionContext['maxId']}") Long maxId,
+            @Value("#{stepExecutionContext.containsKey('minId') ? stepExecutionContext['minId'] : null}")
+            String minId,
+            @Value("#{stepExecutionContext.containsKey('maxId') ? stepExecutionContext['maxId'] : null}")
+            String maxId,
             LayerMetadataRegistry registry,
             ParallelizationConfig parallelizationConfig,
             SyncStateRepository syncStateRepository) {
