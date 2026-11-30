@@ -34,16 +34,18 @@ public class GeoTargetOrphanBatchReader {
     public List<String> fetchNextBatch(String lastExclusiveKey, int limit) {
         String pk = spec.geoTargetPrimaryKey();
         String table = spec.geoTargetTable();
+        // Text compare: geo-target PK may be bigint (territory) or varchar (AOI) after migration.
+        String pkText = "CAST(" + pk + " AS text)";
         StringBuilder sql = new StringBuilder("SELECT ").append(pk)
                 .append(" FROM ").append(table)
                 .append(" WHERE 1=1");
         List<Object> params = new ArrayList<>();
         if (lastExclusiveKey != null) {
-            sql.append(" AND ").append(pk).append(" > ?");
+            sql.append(" AND ").append(pkText).append(" > ?");
             params.add(lastExclusiveKey);
         }
         if (rangeEndInclusive != null) {
-            sql.append(" AND ").append(pk).append(" <= ?");
+            sql.append(" AND ").append(pkText).append(" <= ?");
             params.add(rangeEndInclusive);
         }
         sql.append(" ORDER BY ").append(pk).append(" LIMIT ?");
@@ -96,6 +98,6 @@ public class GeoTargetOrphanBatchReader {
         return "SELECT ST_XMin(ext), ST_YMin(ext), ST_XMax(ext), ST_YMax(ext) "
                 + "FROM (SELECT ST_Extent(" + geom3857 + ") AS ext "
                 + "FROM " + spec.geoTargetTable()
-                + " WHERE " + pk + " = ANY(?)) agg";
+                + " WHERE CAST(" + pk + " AS text) = ANY(?)) agg";
     }
 }

@@ -29,11 +29,10 @@ class GeoTargetOrphanBatchReaderTest {
         reader.fetchNextBatch("abc", 500);
 
         String sql = capturedSql(geoTargetJdbc);
-        assertTrue(sql.contains("AND id > ?"));
-        assertTrue(sql.contains("AND id <= ?"));
+        assertTrue(sql.contains("AND CAST(id AS text) > ?"));
+        assertTrue(sql.contains("AND CAST(id AS text) <= ?"));
         assertTrue(sql.contains("ORDER BY id LIMIT ?"));
         assertFalse(sql.contains("hashtext"));
-        assertFalse(sql.contains("::text"));
         assertFalse(sql.contains("ST_MakeValid"));
         assertFalse(sql.contains("ST_Envelope"));
     }
@@ -66,7 +65,7 @@ class GeoTargetOrphanBatchReaderTest {
     @Test
     void extentSql_LooksUpOnlyTheGivenIds() {
         String sql = GeoTargetOrphanBatchReader.extentSql(sampleSpec());
-        assertTrue(sql.contains("id = ANY(?)"));
+        assertTrue(sql.contains("CAST(id AS text) = ANY(?)"));
         assertTrue(sql.contains("ST_Extent"));
         assertTrue(sql.contains("3857"));
         assertFalse(sql.contains("ST_MakeValid"));
