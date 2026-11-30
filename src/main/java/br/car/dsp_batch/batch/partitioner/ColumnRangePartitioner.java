@@ -15,7 +15,9 @@ import java.util.Map;
 /**
  * Partitions a table by primary-key ranges for parallel workers.
  * <p>
- * Row-count-balanced cuts use {@code ORDER BY} + {@code OFFSET} on the PK column (integer and text).
+ * Row-count-balanced cuts walk the PK order in ascending steps: each cut continues from the
+ * previous boundary with {@code WHERE pk > ? ORDER BY pk LIMIT 1 OFFSET ?} (shallow offset),
+ * instead of repeating a full-table {@code OFFSET} from row zero.
  * {@link RangeBoundaryStyle} controls whether {@code maxId} in the execution context is inclusive
  * (admin jobs) or an exclusive upper bound (AOI and layers).
  */
@@ -68,10 +70,10 @@ public class ColumnRangePartitioner implements Partitioner {
         log.debug("Starting PK partitioning: table={}, column={}, udt={}, style={}, gridSize={}, where={}",
                 table, column, primaryKeyUdtName, boundaryStyle, size, whereClause);
         if (SourcePrimaryKeyCatalog.isIntegerLikePkUdt(primaryKeyUdtName)) {
-            log.debug("PK {} classified as integer-like; using ordered OFFSET/LIMIT cuts", column);
+            log.debug("PK {} classified as integer-like; using keyset-chained volume cuts", column);
             return partitionIntegerLike(size);
         }
-        log.debug("PK {} classified as text-like; using ordered OFFSET/LIMIT cuts", column);
+        log.debug("PK {} classified as text-like; using keyset-chained volume cuts", column);
         return partitionTextLike(size);
     }
 
@@ -85,7 +87,8 @@ public class ColumnRangePartitioner implements Partitioner {
             return singlePartitionWithoutRange();
         }
         if (count == 1) {
-            long only = pkAtOffsetLong(0);
+            LongKeyIndexWalker walker = new LongKeyIndexWalker();
+            long only = walker.pkAtRowIndex(0);
             return singleRangePartition(only, only);
         }
 
@@ -100,6 +103,7 @@ public class ColumnRangePartitioner implements Partitioner {
 
     private Map<String, ExecutionContext> buildInclusiveVolumePartitionsLong(long count, int gridSize) {
         Map<String, ExecutionContext> result = new HashMap<>();
+        LongKeyIndexWalker walker = new LongKeyIndexWalker();
 
         for (int i = 0; i < gridSize; i++) {
             long startOffset = i * count / gridSize;
@@ -108,8 +112,10 @@ public class ColumnRangePartitioner implements Partitioner {
                 continue;
             }
 
-            long min = pkAtOffsetLong(startOffset);
-            long max = pkAtOffsetLong(endOffset);
+            // Territorial jobs partition on columns such as parent_id (non-unique). Each cut must
+            // address the N-th row, not the next distinct value after the previous boundary.
+            long min = walker.pkAtRowIndexFromStart(startOffset);
+            long max = walker.pkAtRowIndexFromStart(endOffset);
             ExecutionContext value = new ExecutionContext();
             value.putLong(MIN_ID, min);
             value.putLong(MAX_ID, max);
@@ -167,17 +173,19 @@ public class ColumnRangePartitioner implements Partitioner {
     }
 
     private List<Long> volumeCutPrimaryKeysLong(long count, int gridSize) {
+        LongKeyIndexWalker walker = new LongKeyIndexWalker();
         List<Long> cuts = new ArrayList<>();
         for (int i = 1; i < gridSize; i++) {
-            cuts.add(pkAtOffsetLong(count * i / gridSize));
+            cuts.add(walker.pkAtRowIndex(count * i / gridSize));
         }
         return cuts;
     }
 
     private List<String> volumeCutPrimaryKeysText(long count, int gridSize) {
+        TextKeyIndexWalker walker = new TextKeyIndexWalker();
         List<String> cuts = new ArrayList<>();
         for (int i = 1; i < gridSize; i++) {
-            cuts.add(pkAtOffsetText(count * i / gridSize));
+            cuts.add(walker.pkAtRowIndex(count * i / gridSize));
         }
         return cuts;
     }
@@ -192,38 +200,147 @@ public class ColumnRangePartitioner implements Partitioner {
         return count == null ? 0L : count;
     }
 
-    private long pkAtOffsetLong(long offset) {
-        List<Long> found = jdbcTemplate.query(partitionCutSql(), (rs, rowNum) -> rs.getLong(1), offset);
-        if (found.isEmpty()) {
-            throw missingPkAtOffset(offset);
-        }
-        Long value = found.getFirst();
-        if (value == null) {
-            throw missingPkAtOffset(offset);
-        }
-        return value;
-    }
-
-    private String pkAtOffsetText(long offset) {
-        List<String> found = jdbcTemplate.query(partitionCutSql(), (rs, rowNum) -> rs.getString(1), offset);
-        if (found.isEmpty() || found.getFirst() == null || found.getFirst().isBlank()) {
-            throw missingPkAtOffset(offset);
-        }
-        return found.getFirst();
-    }
-
-    private String partitionCutSql() {
-        StringBuilder sql = new StringBuilder("SELECT ").append(column).append(" FROM ").append(table);
-        if (hasWhereClause()) {
-            sql.append(" WHERE ").append(whereClause);
-        }
-        sql.append(" ORDER BY ").append(column).append(" LIMIT 1 OFFSET ?");
-        return sql.toString();
-    }
-
-    private IllegalStateException missingPkAtOffset(long offset) {
+    private IllegalStateException missingPkAtRowIndex(long rowIndex) {
         return new IllegalStateException(
-                "Missing PK at offset " + offset + " on " + table + " column " + column);
+                "Missing PK at row index " + rowIndex + " on " + table + " column " + column);
+    }
+
+    /**
+     * Locates the PK at the {@code rowIndex}-th row (0-based) in {@code ORDER BY column},
+     * advancing forward only via keyset continuation from the last resolved row.
+     */
+    private final class LongKeyIndexWalker {
+
+        private long currentRowIndex = -1;
+        private Long lastPk;
+
+        long pkAtRowIndex(long targetIndex) {
+            if (targetIndex < currentRowIndex) {
+                throw new IllegalStateException(
+                        "Partition key walk regressed on " + table + ": " + targetIndex + " < " + currentRowIndex);
+            }
+            if (targetIndex == currentRowIndex) {
+                if (lastPk == null) {
+                    throw missingPkAtRowIndex(targetIndex);
+                }
+                return lastPk;
+            }
+            lastPk = queryLongAtIndex(lastPk, currentRowIndex, targetIndex);
+            currentRowIndex = targetIndex;
+            return lastPk;
+        }
+
+        long pkAtRowIndexFromStart(long targetIndex) {
+            return queryLongFromStart(targetIndex);
+        }
+
+        private Long queryLongAtIndex(Long afterPk, long fromIndex, long targetIndex) {
+            if (fromIndex < 0) {
+                return queryLongFromStart(targetIndex);
+            }
+            long steps = targetIndex - fromIndex;
+            return queryLongAfter(afterPk, steps);
+        }
+
+        private Long queryLongFromStart(long targetIndex) {
+            String sql = "SELECT " + column + " FROM " + table;
+            if (hasWhereClause()) {
+                sql += " WHERE " + whereClause;
+            }
+            sql += " ORDER BY " + column + " LIMIT 1 OFFSET ?";
+            List<Long> found = jdbcTemplate.query(sql, (rs, rowNum) -> rs.getLong(1), targetIndex);
+            return requireLong(found, targetIndex);
+        }
+
+        private Long queryLongAfter(long afterPk, long steps) {
+            if (steps <= 0) {
+                throw missingPkAtRowIndex(currentRowIndex + steps);
+            }
+            String sql = "SELECT " + column + " FROM " + table + " WHERE ";
+            if (hasWhereClause()) {
+                sql += "(" + whereClause + ") AND ";
+            }
+            sql += column + " > ? ORDER BY " + column + " LIMIT 1 OFFSET ?";
+            long bindOffset = steps - 1;
+            List<Long> found = jdbcTemplate.query(sql, (rs, rowNum) -> rs.getLong(1), afterPk, bindOffset);
+            return requireLong(found, currentRowIndex + steps);
+        }
+
+        private Long requireLong(List<Long> found, long rowIndex) {
+            if (found.isEmpty()) {
+                throw missingPkAtRowIndex(rowIndex);
+            }
+            Long value = found.getFirst();
+            if (value == null) {
+                throw missingPkAtRowIndex(rowIndex);
+            }
+            return value;
+        }
+    }
+
+    private final class TextKeyIndexWalker {
+
+        private long currentRowIndex = -1;
+        private String lastPk;
+
+        String pkAtRowIndex(long targetIndex) {
+            if (targetIndex < currentRowIndex) {
+                throw new IllegalStateException(
+                        "Partition key walk regressed on " + table + ": " + targetIndex + " < " + currentRowIndex);
+            }
+            if (targetIndex == currentRowIndex) {
+                if (lastPk == null) {
+                    throw missingPkAtRowIndex(targetIndex);
+                }
+                return lastPk;
+            }
+            lastPk = queryTextAtIndex(lastPk, currentRowIndex, targetIndex);
+            currentRowIndex = targetIndex;
+            return lastPk;
+        }
+
+        private String queryTextAtIndex(String afterPk, long fromIndex, long targetIndex) {
+            if (fromIndex < 0) {
+                return queryTextFromStart(targetIndex);
+            }
+            long steps = targetIndex - fromIndex;
+            return queryTextAfter(afterPk, steps);
+        }
+
+        private String queryTextFromStart(long targetIndex) {
+            String sql = "SELECT " + column + " FROM " + table;
+            if (hasWhereClause()) {
+                sql += " WHERE " + whereClause;
+            }
+            sql += " ORDER BY " + column + " LIMIT 1 OFFSET ?";
+            List<String> found = jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString(1), targetIndex);
+            return requireText(found, targetIndex);
+        }
+
+        private String queryTextAfter(String afterPk, long steps) {
+            if (steps <= 0) {
+                throw missingPkAtRowIndex(currentRowIndex + steps);
+            }
+            String sql = "SELECT " + column + " FROM " + table + " WHERE ";
+            if (hasWhereClause()) {
+                sql += "(" + whereClause + ") AND ";
+            }
+            sql += column + " > ? ORDER BY " + column + " LIMIT 1 OFFSET ?";
+            long bindOffset = steps - 1;
+            List<String> found = jdbcTemplate.query(sql, (rs, rowNum) -> rs.getString(1), afterPk, bindOffset);
+            return requireText(found, currentRowIndex + steps);
+        }
+
+        private String requireText(List<String> found, long rowIndex) {
+            if (found.isEmpty()) {
+                throw missingPkAtRowIndex(rowIndex);
+            }
+            String value = found.getFirst();
+            if (value == null || value.isBlank()) {
+                throw missingPkAtRowIndex(rowIndex);
+            }
+            return value;
+        }
     }
 
     private Map<String, ExecutionContext> singleRangePartition(long min, long max) {
