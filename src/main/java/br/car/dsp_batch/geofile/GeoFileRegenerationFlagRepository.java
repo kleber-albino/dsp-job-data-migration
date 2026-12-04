@@ -137,7 +137,8 @@ public class GeoFileRegenerationFlagRepository {
             String areaOfInterestTable,
             String territoryLevel3Table,
             String territoryLevel2Table,
-            Instant previousWatermark) {
+            Instant previousWatermark,
+            boolean layerHasUpdatedAt) {
         StringBuilder sql = new StringBuilder(
                 "SELECT DISTINCT aoi." + AreaOfInterestConfig.TERRITORY_LEVEL_3_ID_COLUMN
                         + " FROM " + layerTable + " l"
@@ -151,8 +152,11 @@ public class GeoFileRegenerationFlagRepository {
             OffsetDateTime since = toOffsetDateTime(previousWatermark);
             sql.append(" AND (l.").append(LayerConfig.CREATED_AT_COLUMN).append(" > ?");
             args.add(since);
-            sql.append(" OR l.").append(LayerConfig.UPDATED_AT_COLUMN).append(" > ?)");
-            args.add(since);
+            if (layerHasUpdatedAt) {
+                sql.append(" OR l.").append(LayerConfig.UPDATED_AT_COLUMN).append(" > ?");
+                args.add(since);
+            }
+            sql.append(")");
         }
 
         Set<String> level3Ids = new HashSet<>();
