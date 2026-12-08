@@ -128,7 +128,7 @@ class GeoFileRegenerationFlagListenerTest {
         layersProperties.setLayers(java.util.List.of(layer));
 
         when(repository.markTerritoriesOfChangedLayerFeatures(
-                anyString(), anyString(), anyString(), anyString(), any(), eq(false)))
+                anyString(), anyString(), anyString(), anyString(), any(), anyBoolean()))
                 .thenReturn(new GeoFileRegenerationFlagRepository.DepartedTerritoryFlagResult(1, 2));
         when(repository.markLevel3TerritoriesAndParents(
                 anyCollection(), anyString(), anyString()))
@@ -144,6 +144,33 @@ class GeoFileRegenerationFlagListenerTest {
                 "dsp.territory_level_2",
                 WATERMARK,
                 false);
+    }
+
+    @Test
+    void afterJob_PassesUpdatedAtWhenTheLayerDeclaresIt() {
+        LayerConfig layer = enabledLayer();
+        layer.setUpdatedAtColumn("source_updated_at");
+
+        LayersProperties layersProperties = new LayersProperties();
+        layersProperties.setLayers(java.util.List.of(layer));
+
+        when(repository.markTerritoriesOfChangedLayerFeatures(
+                anyString(), anyString(), anyString(), anyString(), any(), anyBoolean()))
+                .thenReturn(new GeoFileRegenerationFlagRepository.DepartedTerritoryFlagResult(1, 1));
+        when(repository.markLevel3TerritoriesAndParents(
+                anyCollection(), anyString(), anyString()))
+                .thenReturn(new GeoFileRegenerationFlagRepository.DepartedTerritoryFlagResult(0, 0));
+
+        listener(layersProperties).afterJob(
+                execution(BatchStatus.COMPLETED, layer.resolveKey(), WATERMARK));
+
+        verify(repository).markTerritoriesOfChangedLayerFeatures(
+                "dsp.zona_seguranca_300m",
+                "dsp.area_of_interest",
+                "dsp.territory_level_3",
+                "dsp.territory_level_2",
+                WATERMARK,
+                true);
     }
 
     @Test

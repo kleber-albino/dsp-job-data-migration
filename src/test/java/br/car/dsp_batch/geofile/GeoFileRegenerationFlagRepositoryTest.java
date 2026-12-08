@@ -153,6 +153,60 @@ class GeoFileRegenerationFlagRepositoryTest {
     }
 
     @Test
+    void markTerritoriesOfChangedLayerFeatures_UsesCreatedAtOnlyWhenUpdatedAtIsAbsent() {
+        repository.markTerritoriesOfChangedLayerFeatures(
+                "dsp.river",
+                "dsp.area_of_interest",
+                "dsp.territory_level_3",
+                "dsp.territory_level_2",
+                WATERMARK,
+                false);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(geoJdbcTemplate).query(sql.capture(), any(RowCallbackHandler.class), args.capture());
+        assertTrue(sql.getValue().contains("AND l.created_at > ?"), sql.getValue());
+        assertFalse(sql.getValue().contains("updated_at"), sql.getValue());
+        OffsetDateTime since = WATERMARK.atOffset(ZoneOffset.UTC);
+        assertEquals(1, args.getValue().length);
+        assertEquals(since, args.getValue()[0]);
+    }
+
+    @Test
+    void markTerritoriesOfChangedLayerFeatures_UsesCreatedAtOrUpdatedAtWhenTheColumnExists() {
+        repository.markTerritoriesOfChangedLayerFeatures(
+                "dsp.river",
+                "dsp.area_of_interest",
+                "dsp.territory_level_3",
+                "dsp.territory_level_2",
+                WATERMARK,
+                true);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
+        verify(geoJdbcTemplate).query(sql.capture(), any(RowCallbackHandler.class), args.capture());
+        assertTrue(sql.getValue().contains("l.created_at > ? OR l.updated_at > ?"), sql.getValue());
+        OffsetDateTime since = WATERMARK.atOffset(ZoneOffset.UTC);
+        assertEquals(since, args.getValue()[0]);
+        assertEquals(since, args.getValue()[1]);
+    }
+
+    @Test
+    void markTerritoriesOfChangedLayerFeatures_OnFirstLoadSkipsTheWatermarkFilter() {
+        repository.markTerritoriesOfChangedLayerFeatures(
+                "dsp.river",
+                "dsp.area_of_interest",
+                "dsp.territory_level_3",
+                "dsp.territory_level_2",
+                null,
+                false);
+
+        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
+        verify(geoJdbcTemplate).query(sql.capture(), any(RowCallbackHandler.class));
+        assertFalse(sql.getValue().contains("created_at >"), sql.getValue());
+    }
+
+    @Test
     void markLevel3TerritoriesAndParents_SkipsWhenEmpty() {
         var result = repository.markLevel3TerritoriesAndParents(
                 Set.of(),
