@@ -153,13 +153,7 @@ public class GeoFileRegenerationFlagRepository {
         List<Object> args = new ArrayList<>();
         if (previousWatermark != null) {
             OffsetDateTime since = toOffsetDateTime(previousWatermark);
-            sql.append(" AND (l.").append(LayerConfig.CREATED_AT_COLUMN).append(" > ?");
-            args.add(since);
-            if (hasUpdatedAtColumn) {
-                sql.append(" OR l.").append(LayerConfig.UPDATED_AT_COLUMN).append(" > ?");
-                args.add(since);
-            }
-            sql.append(")");
+            appendLayerWatermarkFilter(sql, args, since, hasUpdatedAtColumn);
         }
 
         Set<String> level3Ids = new HashSet<>();

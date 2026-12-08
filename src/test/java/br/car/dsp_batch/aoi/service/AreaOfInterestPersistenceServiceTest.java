@@ -44,7 +44,7 @@ class AreaOfInterestPersistenceServiceTest {
 
         LayerFeatureRecord item = new LayerFeatureRecord();
         item.setId("aoi-1");
-        item.setGeometryGeoJson("{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}");
+        item.setGeometryEwkb(new byte[] {1, 2, 3});
         item.putAttribute("id", "aoi-1");
         item.putAttribute("creation_date", java.time.OffsetDateTime.now());
 
@@ -58,7 +58,7 @@ class AreaOfInterestPersistenceServiceTest {
     void upsertAll_SkipsResolverWhenSourceValuePresent() {
         LayerFeatureRecord item = new LayerFeatureRecord();
         item.setId("aoi-1");
-        item.setGeometryGeoJson("{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}");
+        item.setGeometryEwkb(new byte[] {1, 2, 3});
         item.putAttribute("id", "aoi-1");
         item.putAttribute("creation_date", java.time.OffsetDateTime.now());
         item.putAttribute("territory_level_3_fk", "from-source");
@@ -74,7 +74,7 @@ class AreaOfInterestPersistenceServiceTest {
 
         LayerFeatureRecord item = new LayerFeatureRecord();
         item.setId("aoi-1");
-        item.setGeometryGeoJson("{\"type\":\"Polygon\",\"coordinates\":[[[0,0],[1,0],[1,1],[0,1],[0,0]]]}");
+        item.setGeometryEwkb(new byte[] {1, 2, 3});
         item.putAttribute("id", "aoi-1");
         item.putAttribute("creation_date", java.time.OffsetDateTime.now());
         item.putAttribute("territory_level_3_fk", "  ");

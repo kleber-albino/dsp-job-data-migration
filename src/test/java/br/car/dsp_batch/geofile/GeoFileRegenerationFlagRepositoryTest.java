@@ -120,39 +120,6 @@ class GeoFileRegenerationFlagRepositoryTest {
     }
 
     @Test
-    void markTerritoriesOfChangedLayerFeatures_UsesOnlyCreatedAtWhenTheLayerHasNoUpdatedAt() {
-        repository.markTerritoriesOfChangedLayerFeatures(
-                "dsp.area_consolidada",
-                "dsp.area_of_interest",
-                "dsp.territory_level_3",
-                "dsp.territory_level_2",
-                WATERMARK,
-                false);
-
-        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        ArgumentCaptor<Object[]> args = ArgumentCaptor.forClass(Object[].class);
-        verify(geoJdbcTemplate).query(sql.capture(), any(RowCallbackHandler.class), args.capture());
-        assertTrue(sql.getValue().contains("l.created_at > ?"), sql.getValue());
-        assertFalse(sql.getValue().contains("updated_at"), sql.getValue());
-        assertEquals(1, args.getValue().length);
-    }
-
-    @Test
-    void markTerritoriesOfChangedLayerFeatures_IncludesUpdatedAtWhenTheLayerHasIt() {
-        repository.markTerritoriesOfChangedLayerFeatures(
-                "dsp.area_consolidada",
-                "dsp.area_of_interest",
-                "dsp.territory_level_3",
-                "dsp.territory_level_2",
-                WATERMARK,
-                true);
-
-        ArgumentCaptor<String> sql = ArgumentCaptor.forClass(String.class);
-        verify(geoJdbcTemplate).query(sql.capture(), any(RowCallbackHandler.class), any(Object[].class));
-        assertTrue(sql.getValue().contains("l.created_at > ? OR l.updated_at > ?"), sql.getValue());
-    }
-
-    @Test
     void markTerritoriesOfChangedLayerFeatures_UsesCreatedAtOnlyWhenUpdatedAtIsAbsent() {
         repository.markTerritoriesOfChangedLayerFeatures(
                 "dsp.river",
